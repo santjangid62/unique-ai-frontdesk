@@ -15,9 +15,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { create } from 'tar';
 import { mongoUriIsLocal, mongoUriProblem } from '../config/env.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -63,50 +63,21 @@ const fail = (message) => {
   process.exit(1);
 };
 
-/** Every file under `dir`, with POSIX paths for the archive. Dotfiles skipped. */
-function listFiles(dir, prefix = '') {
-  const files = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    const name = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push({ name: `${name}/`, isDir: true }, ...listFiles(full, name));
-    else if (entry.isFile()) files.push({ name, data: fs.readFileSync(full) });
-  }
-  return files;
-}
+const countFiles = (dir) =>
+  fs
+    .readdirSync(dir, { withFileTypes: true })
+    .reduce((total, entry) => total + (entry.isDirectory() ? countFiles(path.join(dir, entry.name)) : 1), 0);
 
 /**
- * Gzipped tar with POSIX (`/`) paths. A Windows-built .zip stores backslashes,
- * which Linux build servers extract as one flat, unusable file. Node has no
- * archive API and `tar` is not reliably spawnable on Windows, so the simple tar
- * format is written directly.
+ * Gzipped tar of `dir`. node-tar writes the POSIX (`/`) paths and the long-name
+ * headers for us; `portable` drops uid/gid and other host-specific fields, so
+ * any extractor (including Hostinger's Linux build servers) can read it.
+ * A Windows-built .zip would store backslashes and extract as one flat file.
  */
-function writeTarGz(files, target) {
-  const blocks = [];
-  for (const { name, data, isDir } of files) {
-    if (Buffer.byteLength(name) > 100) throw new Error(`Path too long for a tar header: ${name}`);
-    const size = isDir ? 0 : data.length;
-    const header = Buffer.alloc(512, 0);
-    header.write(name, 0, 100);
-    header.write('0000644', 100, 8);
-    header.write('0000000', 108, 8);
-    header.write('0000000', 116, 8);
-    header.write(size.toString(8).padStart(11, '0'), 124, 12);
-    header.write('00000000000', 136, 12);
-    header.write(isDir ? '5' : '0', 156, 1);
-    header.write('ustar', 257, 6);
-    header.write('00', 263, 2);
-    // The checksum is summed with its own field held as spaces, not zeroes.
-    header.write('        ', 148, 8);
-    let checksum = 0;
-    for (const byte of header) checksum += byte;
-    header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 8);
-    blocks.push(header);
-    if (!isDir) blocks.push(data, Buffer.alloc((512 - (size % 512)) % 512));
-  }
-  blocks.push(Buffer.alloc(1024));
-  fs.writeFileSync(target, zlib.gzipSync(Buffer.concat(blocks), { level: 9 }));
+async function writeArchive(dir, target) {
+  fs.rmSync(target, { force: true });
+  const entries = fs.readdirSync(dir).filter((name) => !name.startsWith('.'));
+  await create({ cwd: dir, file: target, gzip: true, portable: true }, entries);
 }
 
 // ---------------------------------------------------------------------------
@@ -139,10 +110,9 @@ for (const item of COPY) {
   fs.cpSync(from, to, { recursive: true, dereference: true });
 }
 
-const files = listFiles(UPLOAD);
-const bytes = files.reduce((total, file) => total + (file.data?.length || 0), 0);
-writeTarGz(files, ARCHIVE);
-console.log(`  ✓ hostinger-deploy.tar.gz — ${files.filter((file) => !file.isDir).length} files, ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+await writeArchive(UPLOAD, ARCHIVE);
+const archiveMb = (fs.statSync(ARCHIVE).size / 1024 / 1024).toFixed(1);
+console.log(`  ✓ hostinger-deploy.tar.gz — ${countFiles(UPLOAD)} files, ${archiveMb} MB`);
 
 // ---------------------------------------------------------------------------
 // 3. Write the production .env for hPanel's "Import .env"
