@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { env, allowedOrigins, assertProdConfig } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { verifyAccessToken } from './utils/tokens.js';
@@ -131,8 +132,14 @@ app.use('/api/platform', platformRoutes);
 
 app.use('/api', notFound);
 
-/** Optional static hosting of the built client (local production preview). */
-const clientDist = path.resolve(process.cwd(), 'client', 'dist');
+/**
+ * Optional static hosting of the built client, so one Node process serves both
+ * the API and the SPA (Hostinger, a VPS, or a local production preview).
+ * Resolved from this file, not `process.cwd()`, because a managed host may
+ * start the app from a different working directory.
+ */
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const clientDist = path.join(projectRoot, 'client', 'dist');
 if (fs.existsSync(path.join(clientDist, 'index.html'))) {
   app.use(express.static(clientDist, { maxAge: '1h', index: false }));
   app.get('*', (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
