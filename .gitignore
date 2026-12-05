@@ -17,3 +17,7 @@ deploy-notes.txt
 Thumbs.db
 .mongo/
 atlas-key.txt
+hostinger-upload/
+hostinger-env/
+hostinger-deploy.zip
+hostinger-deploy.tar.gz

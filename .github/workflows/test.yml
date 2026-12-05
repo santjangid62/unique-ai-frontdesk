@@ -59,3 +59,18 @@ jobs:
       # Atlas mock, deploy mock, and the docs checks again through npm test.
       - name: Unit tests (Atlas mock, deploy mock, demo credentials)
         run: npm test
+      # The archive is what gets uploaded to Hostinger, so packaging is tested
+      # too: prepare runs with throwaway credentials (no real .env exists on the
+      # runner), then the entries are checked — built client present, no .env or
+      # node_modules, POSIX paths only.
+      - name: Hostinger upload bundle
+        run: |
+          set -euo pipefail
+          trap 'rm -f .env' EXIT
+          cat > .env <<'ENV'
+          MONGODB_URI=mongodb+srv://ci:ci@cluster0.ci.mongodb.net/ci-bundle?retryWrites=true&w=majority
+          JWT_ACCESS_SECRET=ci-bundle-check-access
+          JWT_REFRESH_SECRET=ci-bundle-check-refresh
+          ENV
+          npm run hostinger:prepare
+          npm run hostinger:verify

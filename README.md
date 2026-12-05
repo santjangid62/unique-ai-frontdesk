@@ -10,7 +10,7 @@ demo-class booking and human handoff, built to the **Unique AI Frontdesk PRD v1.
 - **Backend:** Node.js + Express + Mongoose + JWT + bcryptjs + Zod + Helmet + express-rate-limit
 - **AI:** OpenAI chat completions with tenant-scoped retrieval (RAG) and a grounded fallback when no key is set
 - **Channels:** Website widget API, WhatsApp Cloud API webhook, Twilio-compatible voice webhooks
-- **Hosting:** Vercel (static client + serverless Express function), MongoDB Atlas
+- **Hosting:** Vercel (static client + serverless Express function) or Hostinger Web app (one Node process serving the API and the client), MongoDB Atlas
 
 ## Quick start
 
@@ -179,7 +179,16 @@ GET    /api/health
 - WhatsApp and Twilio webhooks verify provider signatures; in production unsigned webhooks are rejected.
 - Provider credentials are stored per tenant and masked in API responses.
 
-## Deployment on Vercel
+## Deployment
+
+### Hostinger
+
+To host without Vercel, deploy the same app as a Hostinger Web app (Node.js).
+[`docs/DEPLOY_HOSTINGER.md`](docs/DEPLOY_HOSTINGER.md) covers the panel settings, the DNS move off Vercel and
+troubleshooting; `npm run hostinger:prepare` writes the upload archive (`hostinger-deploy.tar.gz`) and the
+production `.env` to import in hPanel.
+
+### Vercel
 
 A step-by-step checklist lives in [`docs/DEPLOY_ONLINE.md`](docs/DEPLOY_ONLINE.md).
 
@@ -204,7 +213,7 @@ Generate secrets with:
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-### One-command deploy (`npm run deploy`)
+#### One-command deploy (`npm run deploy`)
 
 Steps 2–5 above can be done in a single command. Put the Atlas URI and both JWT secrets in `.env`, save a Vercel
 token (https://vercel.com/account/tokens) in `deploy-token.txt` (gitignored), then run:
@@ -255,7 +264,7 @@ CORS and email links follow the deployment that served the request instead of a 
 `npm run test:credentials` reads `DEMO_CREDENTIALS`, the tester login and the setup guide's demo-login table
 and fails if an email or password differs, so the published logins cannot drift from what the seed creates.
 
-### MongoDB Atlas
+#### MongoDB Atlas
 
 Create a free cluster, a database user and allow Vercel egress (or `0.0.0.0/0` for a pilot), then copy the
 connection string into `MONGODB_URI` (append `/unique-frontdesk`).
@@ -280,14 +289,14 @@ and project creation entirely (the key then needs the Project Owner role for tha
 connection check, and `npm run test:atlas` exercises digest auth, the stale-nonce retry, cluster reuse and the M0
 payload against a local mock of the Atlas API (no keys or network needed).
 
-### Local MongoDB instead of Atlas
+#### Local MongoDB instead of Atlas
 
 `npm run db:local` starts a mongod from `.mongo/` (downloading it once) with data in `.mongo-data/`, and the app
 accepts credential-less local URIs such as `mongodb://127.0.0.1:27017/unique-frontdesk`. Local URIs are for
 development only — `npm run deploy` refuses one and prints the Atlas setup steps instead, and `npm run seed`
 refuses a local URI when `NODE_ENV=production` so a production seed cannot silently hit your machine.
 
-### Optional provider configuration
+#### Optional provider configuration
 
 - **OpenAI:** set `OPENAI_API_KEY` (server-side only). Without it the assistant runs in grounded fallback mode.
 - **WhatsApp:** create an app in Meta for Developers, set the webhook URL to `https://<domain>/api/webhooks/whatsapp`,
